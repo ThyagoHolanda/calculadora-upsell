@@ -2,6 +2,11 @@ const painelResultado = document.getElementById("painel-resultado");
 const resultadoConteudo = document.getElementById("resultado-conteudo");
 const formulario = document.getElementById("form-calculadora");
 const btnLimpar = document.getElementById("btn-limpar");
+const selectOrigem = document.getElementById("apto-original");
+const selectDestino = document.getElementById("apto-destino");
+const dotSincronizacao = document.getElementById("dot-sincronizacao");
+const textoSincronizacao = document.getElementById("texto-sincronizacao");
+const btnAtualizar = document.getElementById("btn-atualizar");
 
 const URL_API_TARIFARIO = "https://script.google.com/macros/s/AKfycbzVkXNRj9yJAHEb8-RyUstwCtMXg4vQsBl-2AXBNBgWFm3Pqip6CY0dRX9YXL-fnz3fPg/exec";
 
@@ -16,13 +21,28 @@ const nomesEstacao = {
 
 const rotulosOcupacao = ["DBL", "TPL", "QDP"];
 
-async function carregarTarifario() {
+function atualizarStatusSincronizacao(estado, mensagem) {
+    dotSincronizacao.className = `status-dot ${estado}`;
+    textoSincronizacao.textContent = mensagem;
+}
+
+function obterHoraAtual() {
+    return new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit"
+    });
+}
+
+async function carregarTarifario(manual = false) {
     const primeiroCarregamento = Object.keys(valoresBase).length === 0;
 
     try {
         if (primeiroCarregamento) {
             exibirNeutro("Carregando tabela de tarifas...");
         }
+        atualizarStatusSincronizacao("carregando", manual ? "Atualizando tarifas..." : "Sincronizando...");
+        btnAtualizar.disabled = true;
+        btnAtualizar.classList.add("girando");
 
         const urlAtualizada = `${URL_API_TARIFARIO}?t=${Date.now()}`;
         const resposta = await fetch(urlAtualizada);
@@ -64,12 +84,19 @@ async function carregarTarifario() {
 
         valoresBase = novoValoresBase;
         acrescPax = novoAcrescPax;
+        atualizarStatusSincronizacao("online", `Tarifário sincronizado às ${obterHoraAtual()}`);
         calcular();
     } catch (erro) {
         if (primeiroCarregamento) {
             exibirErro("Erro ao carregar tarifas", "Verifique a conexão ou a permissão do Apps Script.");
+            atualizarStatusSincronizacao("erro", "Falha ao conectar ao tarifário");
+        } else {
+            atualizarStatusSincronizacao("erro", "Falha ao atualizar (usando dados anteriores)");
         }
         console.error(erro);
+    } finally {
+        btnAtualizar.disabled = false;
+        btnAtualizar.classList.remove("girando");
     }
 }
 
@@ -95,13 +122,81 @@ function exibirErro(titulo, descricao) {
     `;
 }
 
+// Bloqueia categorias inferiores no select de destino para evitar cliques em downgrade
+function atualizarOpcoesDestino(aptoOrigem, estacao) {
+    const tabelaEstacao = valoresBase[estacao];
+    const baseOrigem = aptoOrigem && tabelaEstacao ? tabelaEstacao[aptoOrigem] : null;
+
+    for (const opcao of selectDestino.options) {
+        if (opcao.value === "") continue;
+
+        if (!opcao.dataset.labelOriginal) {
+            opcao.dataset.labelOriginal = opcao.textContent;
+        }
+
+        if (baseOrigem === null || !tabelaEstacao) {
+            opcao.disabled = false;
+            opcao.textContent = opcao.dataset.labelOriginal;
+        } else {
+            const baseOpcao = tabelaEstacao[opcao.value];
+            if (baseOpcao < baseOrigem) {
+                opcao.disabled = true;
+                opcao.textContent = `${opcao.dataset.labelOriginal} (inferior)`;
+            } else {
+                opcao.disabled = false;
+                opcao.textContent = opcao.dataset.labelOriginal;
+            }
+        }
+    }
+
+    // Se o destino atualmente selecionado ficou bloqueado, volta para "Manter o mesmo apto"
+    const opcaoSelecionada = selectDestino.selectedOptions[0];
+    if (opcaoSelecionada && opcaoSelecionada.disabled) {
+        selectDestino.value = "";
+    }
+}
+
+// Desativa e desmarca botões de pax incompatíveis com a categoria final
+function atualizarOpcoesPax(aptoFinal, estacao) {
+    const tabelaPaxDestino = aptoFinal && acrescPax[estacao]
+        ? (acrescPax[estacao][aptoFinal] || [])
+        : null;
+
+    const checkboxes = document.querySelectorAll('input[name="pax-extra"]');
+
+    for (const cb of checkboxes) {
+        const idx = Number(cb.value);
+        const card = cb.closest(".check-card");
+
+        if (!tabelaPaxDestino) {
+            cb.disabled = false;
+            if (card) card.removeAttribute("title");
+        } else if (tabelaPaxDestino[idx] === undefined) {
+            cb.disabled = true;
+            cb.checked = false;
+            if (card) card.title = `Ocupação indisponível para ${aptoFinal.toUpperCase()}`;
+        } else {
+            cb.disabled = false;
+            if (card) card.removeAttribute("title");
+        }
+    }
+}
+
 function calcular() {
-    const aptoOrigem = document.getElementById("apto-original").value;
-    const aptoDestinoInput = document.getElementById("apto-destino").value;
+    const aptoOrigem = selectOrigem.value;
+    const estacao = document.querySelector('input[name="estacao"]:checked')?.value;
+    const diarias = Number(document.getElementById("diarias").value) || 1;
+
+    // Atualiza bloqueios visuais antes de ler destino e pax
+    atualizarOpcoesDestino(aptoOrigem, estacao);
+
+    const aptoDestinoInput = selectDestino.value;
+    const aptoFinal = aptoDestinoInput || aptoOrigem;
+
+    atualizarOpcoesPax(aptoFinal, estacao);
+
     const checkboxesPax = document.querySelectorAll('input[name="pax-extra"]:checked');
     const indicesPaxSelecionados = Array.from(checkboxesPax).map(cb => Number(cb.value)).sort((a, b) => a - b);
-    const diarias = Number(document.getElementById("diarias").value) || 1;
-    const estacao = document.querySelector('input[name="estacao"]:checked')?.value;
 
     if (!aptoOrigem) {
         exibirNeutro("Selecione o apartamento original para calcular.");
@@ -118,7 +213,6 @@ function calcular() {
         return;
     }
 
-    const aptoFinal = aptoDestinoInput || aptoOrigem;
     const baseOrigem = valoresBase[estacao][aptoOrigem];
     const baseFinal = valoresBase[estacao][aptoFinal];
 
@@ -152,7 +246,6 @@ function calcular() {
         const numeroPax = idx + 2;
         const ocupacao = rotulosOcupacao[idx];
 
-        // Verifica se a categoria final comporta esse nível de ocupação
         if (tabelaPaxDestino[idx] === undefined) {
             exibirErro(
                 "Ocupação não permitida",
@@ -250,6 +343,10 @@ function calcular() {
 btnLimpar.addEventListener("click", () => {
     formulario.reset();
     calcular();
+});
+
+btnAtualizar.addEventListener("click", () => {
+    carregarTarifario(true);
 });
 
 formulario.addEventListener("input", calcular);

@@ -93,6 +93,11 @@ input[type="number"] {
     transition: border-color 0.2s;
 }
 
+select option:disabled {
+    color: #94a3b8;
+    background-color: #f1f5f9;
+}
+
 select:focus,
 input[type="number"]:focus {
     outline: none;
@@ -144,6 +149,16 @@ input[type="number"]:focus {
 .check-card input:checked + span::before {
     content: "✓";
     font-weight: 800;
+}
+
+/* Estado desabilitado para pax incompatível com a categoria */
+.check-card input:disabled + span {
+    background-color: #f1f5f9;
+    border-color: #e2e8f0;
+    color: #94a3b8;
+    cursor: not-allowed;
+    opacity: 0.65;
+    text-decoration: line-through;
 }
 
 /* Painel de Resultado */
@@ -316,6 +331,80 @@ input[type="number"]:focus {
 .btn-secundario:hover {
     background-color: #f1f5f9;
     color: var(--text-main);
+}
+
+/* Barra de Sincronização no Rodapé */
+.barra-sincronizacao {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.sync-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: #94a3b8;
+    flex-shrink: 0;
+}
+
+.status-dot.online {
+    background-color: #16a34a;
+}
+
+.status-dot.carregando {
+    background-color: #d97706;
+}
+
+.status-dot.erro {
+    background-color: #dc2626;
+}
+
+.btn-sync {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--primary);
+    background-color: #f0fdfa;
+    border: 1px solid #99f6e4;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.btn-sync:hover:not(:disabled) {
+    background-color: #ccfbf1;
+}
+
+.btn-sync:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.icone-sync {
+    display: inline-block;
+}
+
+.btn-sync.girando .icone-sync {
+    animation: girar 0.8s linear infinite;
+}
+
+@keyframes girar {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
 }
 
 @media (max-width: 480px) {
