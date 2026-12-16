@@ -73,7 +73,6 @@ async function carregarTarifario() {
     }
 }
 
-// Inicia buscando os dados da planilha ao abrir a página
 carregarTarifario();
 
 function formatarMoeda(valor) {
@@ -99,7 +98,8 @@ function exibirErro(titulo, descricao) {
 function calcular() {
     const aptoOrigem = document.getElementById("apto-original").value;
     const aptoDestinoInput = document.getElementById("apto-destino").value;
-    const quantPax = Number(document.getElementById("quant-pax").value);
+    const checkboxesPax = document.querySelectorAll('input[name="pax-extra"]:checked');
+    const indicesPaxSelecionados = Array.from(checkboxesPax).map(cb => Number(cb.value)).sort((a, b) => a - b);
     const diarias = Number(document.getElementById("diarias").value) || 1;
     const estacao = document.querySelector('input[name="estacao"]:checked')?.value;
 
@@ -131,12 +131,13 @@ function calcular() {
     }
 
     const upsellDiaria = baseFinal - baseOrigem;
-    const tabelaPaxOrigem = acrescPax[estacao][aptoOrigem];
-    const tabelaPaxDestino = acrescPax[estacao][aptoFinal];
+    const tabelaPaxOrigem = acrescPax[estacao][aptoOrigem] || [];
+    const tabelaPaxDestino = acrescPax[estacao][aptoFinal] || [];
 
     let paxDiaria = 0;
     const itensRecibo = [];
     const linhasTextoCopia = [];
+    const nomesPaxBadge = [];
 
     if (upsellDiaria > 0) {
         itensRecibo.push({
@@ -147,45 +148,46 @@ function calcular() {
         linhasTextoCopia.push(`• Upsell (${aptoOrigem.toUpperCase()} → ${aptoFinal.toUpperCase()}): ${formatarMoeda(upsellDiaria)}/diária`);
     }
 
-    if (quantPax > 0) {
-        if (quantPax > tabelaPaxDestino.length) {
+    for (const idx of indicesPaxSelecionados) {
+        const numeroPax = idx + 2;
+        const ocupacao = rotulosOcupacao[idx];
+
+        // Verifica se a categoria final comporta esse nível de ocupação
+        if (tabelaPaxDestino[idx] === undefined) {
             exibirErro(
-                "Limite de pax excedido",
-                `A categoria ${aptoFinal.toUpperCase()} comporta no máximo +${tabelaPaxDestino.length} pax extra(s).`
+                "Ocupação não permitida",
+                `A categoria ${aptoFinal.toUpperCase()} não comporta ${numeroPax}º Pax (${ocupacao}).`
             );
             return;
         }
 
-        for (let i = 0; i < quantPax; i++) {
-            const numeroPax = i + 2;
-            const ocupacao = rotulosOcupacao[i];
-            const usaOrigem = tabelaPaxOrigem[i] !== undefined;
-            const valorItem = usaOrigem ? tabelaPaxOrigem[i] : tabelaPaxDestino[i];
-            const catReferencia = usaOrigem ? aptoOrigem.toUpperCase() : aptoFinal.toUpperCase();
+        const usaOrigem = tabelaPaxOrigem[idx] !== undefined;
+        const valorItem = usaOrigem ? tabelaPaxOrigem[idx] : tabelaPaxDestino[idx];
+        const catReferencia = usaOrigem ? aptoOrigem.toUpperCase() : aptoFinal.toUpperCase();
 
-            paxDiaria += valorItem;
+        paxDiaria += valorItem;
+        nomesPaxBadge.push(`${numeroPax}º Pax (${ocupacao})`);
 
-            itensRecibo.push({
-                titulo: `${numeroPax}º Pax (${ocupacao})`,
-                tag: `Base ${catReferencia}`,
-                valor: valorItem
-            });
-            linhasTextoCopia.push(`• ${numeroPax}º Pax (${ocupacao} - Base ${catReferencia}): ${formatarMoeda(valorItem)}/diária`);
-        }
+        itensRecibo.push({
+            titulo: `${numeroPax}º Pax (${ocupacao})`,
+            tag: `Base ${catReferencia}`,
+            valor: valorItem
+        });
+        linhasTextoCopia.push(`• ${numeroPax}º Pax (${ocupacao} - Base ${catReferencia}): ${formatarMoeda(valorItem)}/diária`);
     }
 
     const subtotalDiaria = upsellDiaria + paxDiaria;
     const totalGeral = subtotalDiaria * diarias;
 
     if (totalGeral === 0) {
-        exibirNeutro(`Sem acréscimos para ${aptoOrigem.toUpperCase()} (mesmo apartamento e 0 pax extra).`);
+        exibirNeutro(`Sem acréscimos para ${aptoOrigem.toUpperCase()} (mesmo apartamento e nenhum pax extra marcado).`);
         return;
     }
 
     const badges = [
         nomesEstacao[estacao],
         aptoFinal !== aptoOrigem ? `${aptoOrigem.toUpperCase()} → ${aptoFinal.toUpperCase()}` : `Mesmo apto (${aptoOrigem.toUpperCase()})`,
-        quantPax > 0 ? `Até o ${quantPax + 1}º Pax (${rotulosOcupacao[quantPax - 1]})` : "1º Pax (SGL)",
+        nomesPaxBadge.length > 0 ? nomesPaxBadge.join(" + ") : "Sem pax extra",
         `${diarias} ${diarias === 1 ? "diária" : "diárias"}`
     ];
 

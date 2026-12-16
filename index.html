@@ -63,21 +63,27 @@
                 </div>
             </div>
 
-            <div class="grid-duplo">
-                <div class="campo">
-                  <label for="quant-pax">Ocupação / Acréscimo de Pax:</label>
-                  <select id="quant-pax">
-                      <option value="0" selected>1º Pax (SGL - Sem acréscimo)</option>
-                      <option value="1">2º Pax (DBL)</option>
-                      <option value="2">3º Pax (TPL)</option>
-                      <option value="3">4º Pax (QDP)</option>
-                  </select>
-              </div>
-
-                <div class="campo">
-                    <label for="diarias">Quantidade de Diárias:</label>
-                    <input type="number" id="diarias" min="1" max="30" value="1">
+            <div class="campo">
+                <label>Incluir Pax Extra (marque apenas quem será adicionado):</label>
+                <div class="checkbox-grupo">
+                    <label class="check-card">
+                        <input type="checkbox" name="pax-extra" value="0">
+                        <span>+ 2º Pax (DBL)</span>
+                    </label>
+                    <label class="check-card">
+                        <input type="checkbox" name="pax-extra" value="1">
+                        <span>+ 3º Pax (TPL)</span>
+                    </label>
+                    <label class="check-card">
+                        <input type="checkbox" name="pax-extra" value="2">
+                        <span>+ 4º Pax (QDP)</span>
+                    </label>
                 </div>
+            </div>
+
+            <div class="campo">
+                <label for="diarias">Quantidade de Diárias:</label>
+                <input type="number" id="diarias" min="1" max="30" value="1">
             </div>
 
             <div id="painel-resultado" class="resultado-box neutro">

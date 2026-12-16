@@ -100,22 +100,30 @@ input[type="number"]:focus {
     background-color: #ffffff;
 }
 
-.radio-grupo {
+.radio-grupo,
+.checkbox-grupo {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
 }
 
-.radio-card {
+.radio-card,
+.check-card {
     cursor: pointer;
+    user-select: none;
 }
 
-.radio-card input {
+.radio-card input,
+.check-card input {
     display: none;
 }
 
-.radio-card span {
-    display: block;
+.radio-card span,
+.check-card span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
     text-align: center;
     padding: 10px 6px;
     border: 1px solid var(--border-ui);
@@ -126,10 +134,16 @@ input[type="number"]:focus {
     transition: all 0.2s;
 }
 
-.radio-card input:checked + span {
+.radio-card input:checked + span,
+.check-card input:checked + span {
     background-color: var(--primary);
     color: #ffffff;
     border-color: var(--primary);
+}
+
+.check-card input:checked + span::before {
+    content: "✓";
+    font-weight: 800;
 }
 
 /* Painel de Resultado */
@@ -305,7 +319,8 @@ input[type="number"]:focus {
 }
 
 @media (max-width: 480px) {
-    .grid-duplo {
+    .grid-duplo,
+    .checkbox-grupo {
         grid-template-columns: 1fr;
     }
 
