@@ -1,17 +1,33 @@
+const URL_API_TARIFARIO = "https://script.google.com/macros/s/AKfycbzVkXNRj9yJAHEb8-RyUstwCtMXg4vQsBl-2AXBNBgWFm3Pqip6CY0dRX9YXL-fnz3fPg/exec";
+
+// Elementos gerais e de sincronização
+const dotSincronizacao = document.getElementById("dot-sincronizacao");
+const textoSincronizacao = document.getElementById("texto-sincronizacao");
+const btnAtualizar = document.getElementById("btn-atualizar");
+
+// Elementos Aba 1: Upsell & Pax
 const painelResultado = document.getElementById("painel-resultado");
 const resultadoConteudo = document.getElementById("resultado-conteudo");
 const formulario = document.getElementById("form-calculadora");
 const btnLimpar = document.getElementById("btn-limpar");
 const selectOrigem = document.getElementById("apto-original");
 const selectDestino = document.getElementById("apto-destino");
-const dotSincronizacao = document.getElementById("dot-sincronizacao");
-const textoSincronizacao = document.getElementById("texto-sincronizacao");
-const btnAtualizar = document.getElementById("btn-atualizar");
 
-const URL_API_TARIFARIO = "https://script.google.com/macros/s/AKfycbzVkXNRj9yJAHEb8-RyUstwCtMXg4vQsBl-2AXBNBgWFm3Pqip6CY0dRX9YXL-fnz3fPg/exec";
+// Elementos Aba 2: Early Check-in / Late Check-out
+const formHorarios = document.getElementById("form-horarios");
+const selectAptoHorario = document.getElementById("apto-horario");
+const selectFaixaHorario = document.getElementById("faixa-horario");
+const inputValorDiariaHoje = document.getElementById("valor-diaria-hoje");
+const dicaOrigemTarifa = document.getElementById("origem-tarifa-hoje");
+const btnRestaurarOmnibees = document.getElementById("btn-restaurar-omnibees");
+const painelResultadoHorario = document.getElementById("painel-resultado-horario");
+const resultadoHorarioConteudo = document.getElementById("resultado-horario-conteudo");
+const btnLimparHorario = document.getElementById("btn-limpar-horario");
 
 let valoresBase = {};
 let acrescPax = {};
+let tarifaHoje = null;
+let diariaEditadaManualmente = false;
 
 const nomesEstacao = {
     baixa: "Baixa Temporada",
@@ -19,7 +35,47 @@ const nomesEstacao = {
     reveillon: "Réveillon"
 };
 
+const nomesCategorias = {
+    std: "STD - Standard",
+    svl: "SVL - Superior Lateral",
+    lvl: "LVL - Luxo Lateral",
+    lvp: "LVP - Luxo Piscina",
+    lvm: "LVM - Luxo Mar",
+    svm: "SVM - Superior Mar",
+    sui: "SUI - Suíte"
+};
+
 const rotulosOcupacao = ["DBL", "TPL", "QDP"];
+
+const regrasHorarios = {
+    early: [
+        { fator: 0, rotulo: "09h00 às 14h00 — Cortesia (mediante disponibilidade)", curto: "09h00 às 14h00" },
+        { fator: 0.5, rotulo: "05h00 às 09h00 — 50% da diária", curto: "05h00 às 09h00" },
+        { fator: 1, rotulo: "Antes das 05h00 — 100% da diária", curto: "Antes das 05h00" }
+    ],
+    late: [
+        { fator: 0, rotulo: "Até 14h00 — Cortesia (mediante disponibilidade)", curto: "Até 14h00" },
+        { fator: 0.5, rotulo: "14h00 às 17h00 — 50% da diária", curto: "14h00 às 17h00" },
+        { fator: 1, rotulo: "Após 17h00 — 100% da diária", curto: "Após 17h00" }
+    ]
+};
+
+// Controle de Abas
+document.querySelectorAll(".aba-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+        const alvo = btn.dataset.aba;
+
+        document.querySelectorAll(".aba-btn").forEach(b => {
+            b.classList.remove("ativa");
+            b.setAttribute("aria-selected", "false");
+        });
+        btn.classList.add("ativa");
+        btn.setAttribute("aria-selected", "true");
+
+        formulario.classList.toggle("ativo", alvo === "upsell");
+        formHorarios.classList.toggle("ativo", alvo === "horarios");
+    });
+});
 
 function atualizarStatusSincronizacao(estado, mensagem) {
     dotSincronizacao.className = `status-dot ${estado}`;
@@ -49,11 +105,13 @@ async function carregarTarifario(manual = false) {
         if (!resposta.ok) throw new Error("Falha ao acessar a API da planilha.");
 
         const dados = await resposta.json();
+        const listaTarifario = Array.isArray(dados) ? dados : (dados.tarifario || []);
+        tarifaHoje = Array.isArray(dados) ? null : (dados.tarifa_hoje || null);
 
         const novoValoresBase = {};
         const novoAcrescPax = {};
 
-        for (const registro of dados) {
+        for (const registro of listaTarifario) {
             const estacao = String(registro.estacao ?? "").trim().toLowerCase();
             const categoria = String(registro.categoria ?? "").trim().toLowerCase();
 
@@ -84,8 +142,13 @@ async function carregarTarifario(manual = false) {
 
         valoresBase = novoValoresBase;
         acrescPax = novoAcrescPax;
-        atualizarStatusSincronizacao("online", `Tarifário sincronizado às ${obterHoraAtual()}`);
+
+        const infoExtra = tarifaHoje?.atualizado_em ? ` • Omnibees: ${tarifaHoje.atualizado_em}` : "";
+        atualizarStatusSincronizacao("online", `Sincronizado às ${obterHoraAtual()}${infoExtra}`);
+
         calcular();
+        preencherDiariaAutomaticaHorario();
+        calcularHorario();
     } catch (erro) {
         if (primeiroCarregamento) {
             exibirErro("Erro ao carregar tarifas", "Verifique a conexão ou a permissão do Apps Script.");
@@ -99,8 +162,6 @@ async function carregarTarifario(manual = false) {
         btnAtualizar.classList.remove("girando");
     }
 }
-
-carregarTarifario();
 
 function formatarMoeda(valor) {
     return new Intl.NumberFormat("pt-BR", {
@@ -122,7 +183,9 @@ function exibirErro(titulo, descricao) {
     `;
 }
 
-// Bloqueia categorias inferiores no select de destino para evitar cliques em downgrade
+// ==========================================
+// LÓGICA ABA 1: UPSELL & PAX
+// ==========================================
 function atualizarOpcoesDestino(aptoOrigem, estacao) {
     const tabelaEstacao = valoresBase[estacao];
     const baseOrigem = aptoOrigem && tabelaEstacao ? tabelaEstacao[aptoOrigem] : null;
@@ -149,14 +212,12 @@ function atualizarOpcoesDestino(aptoOrigem, estacao) {
         }
     }
 
-    // Se o destino atualmente selecionado ficou bloqueado, volta para "Manter o mesmo apto"
     const opcaoSelecionada = selectDestino.selectedOptions[0];
     if (opcaoSelecionada && opcaoSelecionada.disabled) {
         selectDestino.value = "";
     }
 }
 
-// Desativa e desmarca botões de pax incompatíveis com a categoria final
 function atualizarOpcoesPax(aptoFinal, estacao) {
     const tabelaPaxDestino = aptoFinal && acrescPax[estacao]
         ? (acrescPax[estacao][aptoFinal] || [])
@@ -187,7 +248,6 @@ function calcular() {
     const estacao = document.querySelector('input[name="estacao"]:checked')?.value;
     const diarias = Number(document.getElementById("diarias").value) || 1;
 
-    // Atualiza bloqueios visuais antes de ler destino e pax
     atualizarOpcoesDestino(aptoOrigem, estacao);
 
     const aptoDestinoInput = selectDestino.value;
@@ -322,8 +382,7 @@ function calcular() {
         </div>
     `;
 
-    const btnCopiar = document.getElementById("btn-copiar");
-    btnCopiar.addEventListener("click", () => {
+    document.getElementById("btn-copiar").addEventListener("click", () => {
         const textoResumo = [
             `*Simulação de Alteração (${nomesEstacao[estacao]})*`,
             ...linhasTextoCopia,
@@ -331,29 +390,202 @@ function calcular() {
             `*Total a cobrar: ${formatarMoeda(totalGeral)}*`
         ].filter(Boolean).join("\n");
 
-        navigator.clipboard.writeText(textoResumo).then(() => {
-            btnCopiar.textContent = "Copiado!";
-            setTimeout(() => {
-                btnCopiar.textContent = "Copiar resumo";
-            }, 1800);
-        });
+        copiarTexto(textoResumo, document.getElementById("btn-copiar"));
     });
 }
 
+// ==========================================
+// LÓGICA ABA 2: EARLY CHECK-IN / LATE CHECK-OUT
+// ==========================================
+function atualizarOpcoesFaixaHorario() {
+    const tipo = document.querySelector('input[name="tipo-horario"]:checked')?.value || "early";
+    const indiceAtual = selectFaixaHorario.selectedIndex >= 0 ? selectFaixaHorario.selectedIndex : 1;
+    const opcoes = regrasHorarios[tipo];
+
+    selectFaixaHorario.innerHTML = opcoes.map((op, idx) =>
+        `<option value="${idx}">${op.rotulo}</option>`
+    ).join("");
+
+    selectFaixaHorario.selectedIndex = Math.min(indiceAtual, opcoes.length - 1);
+}
+
+function preencherDiariaAutomaticaHorario() {
+    const cat = selectAptoHorario.value;
+    if (!cat || diariaEditadaManualmente) return;
+
+    const valorOmnibees = tarifaHoje?.categorias?.[cat];
+    const estacaoAtiva = document.querySelector('input[name="estacao"]:checked')?.value || "baixa";
+    const valorBalcao = valoresBase?.[estacaoAtiva]?.[cat];
+
+    if (valorOmnibees !== null && valorOmnibees !== undefined) {
+        inputValorDiariaHoje.value = valorOmnibees;
+        const seloTempo = tarifaHoje.atualizado_em ? ` (atualizada em ${tarifaHoje.atualizado_em})` : "";
+        dicaOrigemTarifa.textContent = `✓ Tarifa dinâmica Omnibees disponível hoje${seloTempo}`;
+        dicaOrigemTarifa.className = "dica-campo omnibees-ok";
+        btnRestaurarOmnibees.hidden = true;
+    } else if (valorBalcao !== undefined) {
+        inputValorDiariaHoje.value = valorBalcao;
+        dicaOrigemTarifa.textContent = `⚠ Categoria indisponível na Omnibees hoje — usando tarifa balcão (${nomesEstacao[estacaoAtiva]})`;
+        dicaOrigemTarifa.className = "dica-campo omnibees-fallback";
+        btnRestaurarOmnibees.hidden = true;
+    } else {
+        inputValorDiariaHoje.value = "";
+        dicaOrigemTarifa.textContent = "Informe o valor da diária manualmente.";
+        dicaOrigemTarifa.className = "dica-campo";
+        btnRestaurarOmnibees.hidden = true;
+    }
+}
+
+function calcularHorario() {
+    const tipo = document.querySelector('input[name="tipo-horario"]:checked')?.value || "early";
+    const cat = selectAptoHorario.value;
+    const idxFaixa = Number(selectFaixaHorario.value) || 0;
+    const regra = regrasHorarios[tipo][idxFaixa];
+    const diariaBase = Number(inputValorDiariaHoje.value) || 0;
+
+    if (!cat) {
+        painelResultadoHorario.className = "resultado-box neutro";
+        resultadoHorarioConteudo.innerHTML = "<p>Selecione a categoria e o horário para calcular.</p>";
+        return;
+    }
+
+    const tituloTipo = tipo === "early" ? "Early Check-in" : "Late Check-out";
+    const valorCobrar = diariaBase * regra.fator;
+    const ehCortesia = regra.fator === 0;
+
+    if (!ehCortesia && diariaBase <= 0) {
+        painelResultadoHorario.className = "resultado-box erro";
+        resultadoHorarioConteudo.innerHTML = `
+            <div class="erro-titulo">Diária base não informada</div>
+            <div class="erro-desc">Digite o valor da diária do dia acima para calcular os ${regra.fator * 100}%.</div>
+        `;
+        return;
+    }
+
+    painelResultadoHorario.className = `resultado-box ${ehCortesia ? "cortesia" : "sucesso"}`;
+
+    const textoValorPrincipal = ehCortesia ? "Cortesia" : formatarMoeda(valorCobrar);
+    const subtituloValor = ehCortesia
+        ? "Sujeito à disponibilidade no dia"
+        : `${regra.fator * 100}% sobre a diária de ${formatarMoeda(diariaBase)}`;
+
+    resultadoHorarioConteudo.innerHTML = `
+        <div class="resultado-topo">
+            <div>
+                <div class="resultado-rotulo">${tituloTipo}</div>
+                <div class="resultado-valor-principal">${textoValorPrincipal}</div>
+                <div class="resultado-diaria-sub">${subtituloValor}</div>
+            </div>
+            <button type="button" id="btn-copiar-horario" class="btn-copiar">Copiar resumo</button>
+        </div>
+
+        <div class="resultado-badges">
+            <span class="badge">${nomesCategorias[cat]}</span>
+            <span class="badge">${regra.curto}</span>
+            <span class="badge">${ehCortesia ? "Cortesia" : `${regra.fator * 100}% da diária`}</span>
+        </div>
+
+        <div class="detalhamento-lista">
+            <div class="detalhe-linha">
+                <div class="detalhe-info">
+                    <span>Diária base de referência</span>
+                    <span class="detalhe-tag">${cat.toUpperCase()}</span>
+                </div>
+                <span class="detalhe-valor">${formatarMoeda(diariaBase)}</span>
+            </div>
+            <div class="detalhe-linha">
+                <div class="detalhe-info">
+                    <span>Regra aplicada (${regra.curto})</span>
+                </div>
+                <span class="detalhe-valor">${ehCortesia ? "Isento (disponibilidade)" : `${regra.fator * 100}%`}</span>
+            </div>
+        </div>
+    `;
+
+    document.getElementById("btn-copiar-horario").addEventListener("click", () => {
+        const textoResumo = [
+            `*Simulação de ${tituloTipo}*`,
+            `• Categoria: ${nomesCategorias[cat]}`,
+            `• Horário: ${regra.curto}`,
+            ehCortesia
+                ? `• Condição: Cortesia mediante disponibilidade`
+                : `• Cálculo: ${regra.fator * 100}% de ${formatarMoeda(diariaBase)}`,
+            `*Valor a cobrar: ${textoValorPrincipal}*`
+        ].join("\n");
+
+        copiarTexto(textoResumo, document.getElementById("btn-copiar-horario"));
+    });
+}
+
+function copiarTexto(texto, botao) {
+    navigator.clipboard.writeText(texto).then(() => {
+        const original = botao.textContent;
+        botao.textContent = "Copiado!";
+        setTimeout(() => {
+            botao.textContent = original;
+        }, 1800);
+    });
+}
+
+// Eventos Aba 1
 btnLimpar.addEventListener("click", () => {
     formulario.reset();
     calcular();
 });
+formulario.addEventListener("input", calcular);
+formulario.addEventListener("change", calcular);
 
+// Eventos Aba 2
+document.querySelectorAll('input[name="tipo-horario"]').forEach(radio => {
+    radio.addEventListener("change", () => {
+        atualizarOpcoesFaixaHorario();
+        calcularHorario();
+    });
+});
+
+selectAptoHorario.addEventListener("change", () => {
+    diariaEditadaManualmente = false;
+    preencherDiariaAutomaticaHorario();
+    calcularHorario();
+});
+
+selectFaixaHorario.addEventListener("change", calcularHorario);
+
+inputValorDiariaHoje.addEventListener("input", () => {
+    diariaEditadaManualmente = true;
+    dicaOrigemTarifa.textContent = "Valor editado manualmente pelo atendente.";
+    dicaOrigemTarifa.className = "dica-campo";
+    btnRestaurarOmnibees.hidden = false;
+    calcularHorario();
+});
+
+btnRestaurarOmnibees.addEventListener("click", () => {
+    diariaEditadaManualmente = false;
+    preencherDiariaAutomaticaHorario();
+    calcularHorario();
+});
+
+btnLimparHorario.addEventListener("click", () => {
+    formHorarios.reset();
+    diariaEditadaManualmente = false;
+    atualizarOpcoesFaixaHorario();
+    dicaOrigemTarifa.textContent = "Selecione uma categoria para puxar a tarifa disponível hoje.";
+    dicaOrigemTarifa.className = "dica-campo";
+    btnRestaurarOmnibees.hidden = true;
+    calcularHorario();
+});
+
+// Sincronização
 btnAtualizar.addEventListener("click", () => {
     carregarTarifario(true);
 });
-
-formulario.addEventListener("input", calcular);
-formulario.addEventListener("change", calcular);
 
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
         carregarTarifario();
     }
 });
+
+// Inicialização
+atualizarOpcoesFaixaHorario();
+carregarTarifario();

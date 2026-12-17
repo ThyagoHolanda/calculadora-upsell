@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0f766e">
-    <title>Calculadora de Upsell e Pax</title>
+    <title>Calculadora de Upsell, Pax e Horários</title>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-weight='bold' font-size='28' fill='white'%3ER$%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="style.css">
@@ -12,12 +12,23 @@
 </head>
 <body>
     <header>
-        <h1>Calculadora de Upsell</h1>
-        <p>Simulador de troca de categoria e inclusão de pax</p>
+        <h1>Calculadora da Recepção</h1>
+        <p>Simulador de upsell, inclusão de pax e horários especiais</p>
     </header>
 
     <main>
-        <form id="form-calculadora">
+        <!-- Navegação entre modos -->
+        <nav class="abas-navegacao" role="tablist">
+            <button type="button" class="aba-btn ativa" data-aba="upsell" role="tab" aria-selected="true">
+                Upsell & Pax
+            </button>
+            <button type="button" class="aba-btn" data-aba="horarios" role="tab" aria-selected="false">
+                Early / Late (Tarifa Hoje)
+            </button>
+        </nav>
+
+        <!-- ABA 1: UPSELL & PAX -->
+        <form id="form-calculadora" class="painel-aba ativo">
             <div class="campo">
                 <label>Temporada:</label>
                 <div class="radio-grupo">
@@ -91,22 +102,82 @@
 
             <div id="painel-resultado" class="resultado-box neutro">
                 <div id="resultado-conteudo">
-                    <p class="mensagem-inicial">Selecione o apartamento original para calcular.</p>
+                    <p>Selecione o apartamento original para calcular.</p>
                 </div>
             </div>
 
             <button type="button" id="btn-limpar" class="btn-secundario">Limpar Simulação</button>
-
-            <div class="barra-sincronizacao">
-                <div class="sync-status">
-                    <span id="dot-sincronizacao" class="status-dot carregando"></span>
-                    <span id="texto-sincronizacao">Conectando ao tarifário...</span>
-                </div>
-                <button type="button" id="btn-atualizar" class="btn-sync" title="Buscar valores atualizados da planilha">
-                    <span class="icone-sync">↻</span> Atualizar
-                </button>
-            </div>
         </form>
+
+        <!-- ABA 2: EARLY CHECK-IN / LATE CHECK-OUT -->
+        <form id="form-horarios" class="painel-aba">
+            <div class="campo">
+                <label>Tipo de Solicitação:</label>
+                <div class="radio-grupo radio-duplo">
+                    <label class="radio-card">
+                        <input type="radio" name="tipo-horario" value="early" checked>
+                        <span>Early Check-in</span>
+                    </label>
+                    <label class="radio-card">
+                        <input type="radio" name="tipo-horario" value="late">
+                        <span>Late Check-out</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="campo">
+                <label for="apto-horario">Categoria do Apartamento:</label>
+                <select id="apto-horario">
+                    <option value="" disabled selected>Selecione a categoria...</option>
+                    <option value="std">STD - Standard</option>
+                    <option value="svl">SVL - Superior Lateral</option>
+                    <option value="lvl">LVL - Luxo Lateral</option>
+                    <option value="lvp">LVP - Luxo Piscina</option>
+                    <option value="lvm">LVM - Luxo Mar</option>
+                    <option value="svm">SVM - Superior Mar</option>
+                    <option value="sui">SUI - Suíte</option>
+                </select>
+            </div>
+
+            <div class="campo">
+                <label for="faixa-horario">Horário Solicitado:</label>
+                <select id="faixa-horario">
+                    <!-- Preenchido dinamicamente conforme Early ou Late -->
+                </select>
+            </div>
+
+            <div class="campo">
+                <div class="label-com-acao">
+                    <label for="valor-diaria-hoje">Diária Base do Dia (R$):</label>
+                    <button type="button" id="btn-restaurar-omnibees" class="link-acao" hidden>
+                        Restaurar valor Omnibees
+                    </button>
+                </div>
+                <input type="number" id="valor-diaria-hoje" min="0" step="0.01" placeholder="0,00">
+                <small id="origem-tarifa-hoje" class="dica-campo">
+                    Selecione uma categoria para puxar a tarifa disponível hoje.
+                </small>
+            </div>
+
+            <div id="painel-resultado-horario" class="resultado-box neutro">
+                <div id="resultado-horario-conteudo">
+                    <p>Selecione a categoria e o horário para calcular.</p>
+                </div>
+            </div>
+
+            <button type="button" id="btn-limpar-horario" class="btn-secundario">Limpar Simulação</button>
+        </form>
+
+        <!-- Barra de Sincronização Compartilhada -->
+        <div class="barra-sincronizacao">
+            <div class="sync-status">
+                <span id="dot-sincronizacao" class="status-dot carregando"></span>
+                <span id="texto-sincronizacao">Conectando ao tarifário...</span>
+            </div>
+            <button type="button" id="btn-atualizar" class="btn-sync" title="Buscar valores atualizados da planilha">
+                <span class="icone-sync">↻</span> Atualizar
+            </button>
+        </div>
     </main>
 </body>
 </html>
