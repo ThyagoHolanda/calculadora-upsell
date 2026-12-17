@@ -170,13 +170,24 @@
 
         <!-- Barra de Sincronização Compartilhada -->
         <div class="barra-sincronizacao">
-            <div class="sync-status">
-                <span id="dot-sincronizacao" class="status-dot carregando"></span>
-                <span id="texto-sincronizacao">Conectando ao tarifário...</span>
+            <div class="sync-info">
+                <div class="sync-status">
+                    <span id="dot-sincronizacao" class="status-dot carregando"></span>
+                    <span id="texto-sincronizacao">Conectando ao tarifário...</span>
+                </div>
+                <div id="badge-vigia" class="badge-vigia verificando" title="Status do script vigia_omnibees.py no computador servidor">
+                    <span id="dot-vigia" class="vigia-dot"></span>
+                    <span id="texto-vigia">Verificando PC...</span>
+                </div>
             </div>
-            <button type="button" id="btn-atualizar" class="btn-sync" title="Buscar valores atualizados da planilha">
-                <span class="icone-sync">↻</span> Atualizar
-            </button>
+            <div class="sync-acoes">
+                <button type="button" id="btn-atualizar" class="btn-sync" title="Reler imediatamente os dados já salvos na planilha">
+                    <span class="icone-sync">↻</span> Atualizar
+                </button>
+                <button type="button" id="btn-coletar-omnibees" class="btn-sync btn-sync-omnibees" title="Aguardando verificação de status do computador servidor." disabled>
+                    <span class="icone-sync">⚡</span> Coletar Omnibees
+                </button>
+            </div>
         </div>
     </main>
 </body>

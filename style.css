@@ -425,10 +425,18 @@ input[type="number"]:focus {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
     padding-top: 10px;
     border-top: 1px solid #e2e8f0;
     font-size: 0.78rem;
     color: var(--text-muted);
+}
+
+.sync-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
 }
 
 .sync-status {
@@ -457,6 +465,72 @@ input[type="number"]:focus {
     background-color: #dc2626;
 }
 
+.badge-vigia {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+}
+
+.vigia-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.badge-vigia.online {
+    background-color: #ecfdf5;
+    color: #065f46;
+    border-color: #a7f3d0;
+}
+
+.badge-vigia.online .vigia-dot {
+    background-color: #10b981;
+}
+
+.badge-vigia.offline {
+    background-color: #fef2f2;
+    color: #991b1b;
+    border-color: #fecaca;
+}
+
+.badge-vigia.offline .vigia-dot {
+    background-color: #ef4444;
+}
+
+.badge-vigia.verificando {
+    background-color: #f1f5f9;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+
+.badge-vigia.verificando .vigia-dot {
+    background-color: #94a3b8;
+}
+
+.badge-vigia.desconhecido {
+    background-color: #fffbeb;
+    color: #92400e;
+    border-color: #fde68a;
+}
+
+.badge-vigia.desconhecido .vigia-dot {
+    background-color: #f59e0b;
+}
+
+.sync-acoes {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
 .btn-sync {
     display: inline-flex;
     align-items: center;
@@ -478,6 +552,28 @@ input[type="number"]:focus {
 
 .btn-sync:disabled {
     opacity: 0.6;
+    cursor: wait;
+}
+
+.btn-sync-omnibees {
+    color: #0369a1;
+    background-color: #f0f9ff;
+    border-color: #bae6fd;
+}
+
+.btn-sync-omnibees:hover:not(:disabled) {
+    background-color: #e0f2fe;
+}
+
+.btn-sync-omnibees:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    background-color: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #64748b;
+}
+
+.btn-sync-omnibees.girando:disabled {
     cursor: wait;
 }
 

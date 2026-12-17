@@ -1,9 +1,16 @@
 const URL_API_TARIFARIO = "https://script.google.com/macros/s/AKfycbzVkXNRj9yJAHEb8-RyUstwCtMXg4vQsBl-2AXBNBgWFm3Pqip6CY0dRX9YXL-fnz3fPg/exec";
 
+const INTERVALO_POLLING_COLETA_MS = 5000;
+const TEMPO_MAX_COLETA_MS = 120000;
+const INTERVALO_STATUS_VIGIA_MS = 30000;
+
 // Elementos gerais e de sincronização
 const dotSincronizacao = document.getElementById("dot-sincronizacao");
 const textoSincronizacao = document.getElementById("texto-sincronizacao");
+const badgeVigia = document.getElementById("badge-vigia");
+const textoVigia = document.getElementById("texto-vigia");
 const btnAtualizar = document.getElementById("btn-atualizar");
+const btnColetarOmnibees = document.getElementById("btn-coletar-omnibees");
 
 // Elementos Aba 1: Upsell & Pax
 const painelResultado = document.getElementById("painel-resultado");
@@ -28,6 +35,13 @@ let valoresBase = {};
 let acrescPax = {};
 let tarifaHoje = null;
 let diariaEditadaManualmente = false;
+
+// Estado da coleta remota e do computador servidor
+let coletaEmAndamento = false;
+let coletaConcluida = false;
+let coletaRefSolicitadoMs = 0;
+let statusVigiaAtual = null;
+let verificacaoVigiaEmAndamento = false;
 
 const nomesEstacao = {
     baixa: "Baixa Temporada",
@@ -77,6 +91,10 @@ document.querySelectorAll(".aba-btn").forEach(btn => {
     });
 });
 
+function aguardar(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 function atualizarStatusSincronizacao(estado, mensagem) {
     dotSincronizacao.className = `status-dot ${estado}`;
     textoSincronizacao.textContent = mensagem;
@@ -89,6 +107,109 @@ function obterHoraAtual() {
     });
 }
 
+function formatarUltimoSinal(ultimoPingMs) {
+    const ms = Number(ultimoPingMs || 0);
+    if (ms <= 0) return "";
+
+    const data = new Date(ms);
+    const agora = new Date();
+    const mesmoDia =
+        data.getDate() === agora.getDate() &&
+        data.getMonth() === agora.getMonth() &&
+        data.getFullYear() === agora.getFullYear();
+
+    if (mesmoDia) {
+        return data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    }
+
+    return data.toLocaleString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit"
+    }).replace(",", "");
+}
+
+function atualizarBotaoColeta() {
+    if (coletaEmAndamento) {
+        btnColetarOmnibees.disabled = true;
+        return;
+    }
+
+    const online = Boolean(statusVigiaAtual && statusVigiaAtual.online === true);
+    btnColetarOmnibees.disabled = !online;
+
+    if (online) {
+        btnColetarOmnibees.title = "Acionar o computador servidor para consultar os preços atuais na Omnibees";
+    } else if (statusVigiaAtual && statusVigiaAtual.online === false) {
+        btnColetarOmnibees.title = "Computador servidor offline — a coleta remota está indisponível no momento.";
+    } else {
+        btnColetarOmnibees.title = "Aguardando verificação de status do computador servidor.";
+    }
+}
+
+function atualizarInterfaceVigia(vigia, falhaConexao = false) {
+    if (falhaConexao) {
+        badgeVigia.className = "badge-vigia desconhecido";
+        textoVigia.textContent = "Status do PC indisponível";
+        badgeVigia.title = "Não foi possível consultar o Apps Script para verificar o computador servidor.";
+        statusVigiaAtual = null;
+        atualizarBotaoColeta();
+        return;
+    }
+
+    if (!vigia || typeof vigia.online !== "boolean") {
+        badgeVigia.className = "badge-vigia desconhecido";
+        textoVigia.textContent = "Status do PC indisponível";
+        badgeVigia.title = "Publique a nova versão do Apps Script para ativar o indicador online/offline.";
+        statusVigiaAtual = null;
+        atualizarBotaoColeta();
+        return;
+    }
+
+    statusVigiaAtual = vigia;
+    const horarioSinal = formatarUltimoSinal(vigia.ultimo_ping_ms);
+
+    if (vigia.online) {
+        badgeVigia.className = "badge-vigia online";
+        textoVigia.textContent = "PC servidor online";
+        const detalheTempo = vigia.ha_segundos !== null && vigia.ha_segundos !== undefined
+            ? `sinal há ${vigia.ha_segundos}s`
+            : "conectado";
+        badgeVigia.title = horarioSinal
+            ? `Vigia ativo (${detalheTempo} • às ${horarioSinal}). Coleta remota disponível.`
+            : `Vigia ativo (${detalheTempo}). Coleta remota disponível.`;
+    } else {
+        badgeVigia.className = "badge-vigia offline";
+        textoVigia.textContent = horarioSinal
+            ? `PC offline • último: ${horarioSinal}`
+            : "PC offline (sem sinal)";
+        badgeVigia.title = "Computador desligado, suspenso ou sem internet. A coleta volta automaticamente quando o vigia reconectar.";
+    }
+
+    atualizarBotaoColeta();
+}
+
+async function verificarStatusVigia() {
+    if (document.visibilityState !== "visible" || coletaEmAndamento || verificacaoVigiaEmAndamento) {
+        return;
+    }
+
+    verificacaoVigiaEmAndamento = true;
+    try {
+        const urlStatus = `${URL_API_TARIFARIO}?acao=status_vigia&t=${Date.now()}`;
+        const resposta = await fetch(urlStatus);
+        if (!resposta.ok) throw new Error("Falha ao consultar status do vigia.");
+        const dados = await resposta.json();
+        atualizarInterfaceVigia(dados.vigia || null);
+    } catch (erro) {
+        atualizarInterfaceVigia(null, true);
+        console.error(erro);
+    } finally {
+        verificacaoVigiaEmAndamento = false;
+    }
+}
+
 async function carregarTarifario(manual = false) {
     const primeiroCarregamento = Object.keys(valoresBase).length === 0;
 
@@ -96,7 +217,9 @@ async function carregarTarifario(manual = false) {
         if (primeiroCarregamento) {
             exibirNeutro("Carregando tabela de tarifas...");
         }
-        atualizarStatusSincronizacao("carregando", manual ? "Atualizando tarifas..." : "Sincronizando...");
+        if (!coletaEmAndamento) {
+            atualizarStatusSincronizacao("carregando", manual ? "Atualizando tarifas..." : "Sincronizando...");
+        }
         btnAtualizar.disabled = true;
         btnAtualizar.classList.add("girando");
 
@@ -107,6 +230,9 @@ async function carregarTarifario(manual = false) {
         const dados = await resposta.json();
         const listaTarifario = Array.isArray(dados) ? dados : (dados.tarifario || []);
         tarifaHoje = Array.isArray(dados) ? null : (dados.tarifa_hoje || null);
+        const vigiaRecebido = Array.isArray(dados) ? null : (dados.vigia || null);
+
+        atualizarInterfaceVigia(vigiaRecebido);
 
         const novoValoresBase = {};
         const novoAcrescPax = {};
@@ -143,23 +269,129 @@ async function carregarTarifario(manual = false) {
         valoresBase = novoValoresBase;
         acrescPax = novoAcrescPax;
 
-        const infoExtra = tarifaHoje?.atualizado_em ? ` • Omnibees: ${tarifaHoje.atualizado_em}` : "";
-        atualizarStatusSincronizacao("online", `Sincronizado às ${obterHoraAtual()}${infoExtra}`);
+        // Detecta conclusão de uma coleta solicitada pelo botão usando o relógio do servidor
+        if (coletaEmAndamento) {
+            const ultimaColetaMs = Number(tarifaHoje?.ultima_coleta_ms || 0);
+            if (ultimaColetaMs > 0 && ultimaColetaMs >= coletaRefSolicitadoMs) {
+                coletaConcluida = true;
+            }
+        } else {
+            const infoExtra = tarifaHoje?.atualizado_em ? ` • Omnibees: ${tarifaHoje.atualizado_em}` : "";
+            atualizarStatusSincronizacao("online", `Sincronizado às ${obterHoraAtual()}${infoExtra}`);
+        }
 
         calcular();
         preencherDiariaAutomaticaHorario();
         calcularHorario();
+        return true;
     } catch (erro) {
-        if (primeiroCarregamento) {
-            exibirErro("Erro ao carregar tarifas", "Verifique a conexão ou a permissão do Apps Script.");
-            atualizarStatusSincronizacao("erro", "Falha ao conectar ao tarifário");
-        } else {
-            atualizarStatusSincronizacao("erro", "Falha ao atualizar (usando dados anteriores)");
+        if (!coletaEmAndamento) {
+            if (primeiroCarregamento) {
+                exibirErro("Erro ao carregar tarifas", "Verifique a conexão ou a permissão do Apps Script.");
+                atualizarStatusSincronizacao("erro", "Falha ao conectar ao tarifário");
+            } else {
+                atualizarStatusSincronizacao("erro", "Falha ao atualizar (usando dados anteriores)");
+            }
+            atualizarInterfaceVigia(null, true);
         }
         console.error(erro);
+        return false;
     } finally {
         btnAtualizar.disabled = false;
         btnAtualizar.classList.remove("girando");
+    }
+}
+
+async function solicitarColetaOmnibees() {
+    if (coletaEmAndamento) return;
+
+    if (statusVigiaAtual && statusVigiaAtual.online === false) {
+        atualizarStatusSincronizacao("erro", "Computador servidor offline — mantendo última tarifa salva.");
+        atualizarBotaoColeta();
+        return;
+    }
+
+    coletaEmAndamento = true;
+    coletaConcluida = false;
+    coletaRefSolicitadoMs = 0;
+
+    btnColetarOmnibees.disabled = true;
+    btnColetarOmnibees.classList.add("girando");
+    const rotuloOriginal = btnColetarOmnibees.innerHTML;
+    btnColetarOmnibees.innerHTML = `<span class="icone-sync">↻</span> Consultando...`;
+
+    try {
+        atualizarStatusSincronizacao("carregando", "Enviando pedido para o computador...");
+
+        const urlPedido = `${URL_API_TARIFARIO}?acao=solicitar_coleta&t=${Date.now()}`;
+        const resposta = await fetch(urlPedido);
+        if (!resposta.ok) throw new Error("Falha ao enviar pedido ao Apps Script.");
+
+        const retorno = await resposta.json();
+        if (retorno.vigia) {
+            atualizarInterfaceVigia(retorno.vigia);
+        }
+
+        if (!retorno.ok) {
+            if (retorno.status === "vigia_offline") {
+                atualizarInterfaceVigia(retorno.vigia || { online: false, ultimo_ping_ms: 0 });
+                atualizarStatusSincronizacao(
+                    "erro",
+                    "Computador servidor offline — mantendo última tarifa salva."
+                );
+                return;
+            }
+            throw new Error(retorno.erro || "O Apps Script recusou o pedido de coleta.");
+        }
+
+        coletaRefSolicitadoMs = Number(retorno.solicitado_em || Date.now());
+        const inicioEspera = Date.now();
+
+        if (retorno.status === "ja_solicitado") {
+            atualizarStatusSincronizacao("carregando", "Já há coleta em andamento. Aguardando Omnibees...");
+        } else {
+            atualizarStatusSincronizacao("carregando", "Pedido enviado. Aguardando computador servidor...");
+        }
+
+        while ((Date.now() - inicioEspera) < TEMPO_MAX_COLETA_MS) {
+            await aguardar(INTERVALO_POLLING_COLETA_MS);
+
+            const seg = Math.round((Date.now() - inicioEspera) / 1000);
+            if (!coletaConcluida) {
+                atualizarStatusSincronizacao("carregando", `Consultando Omnibees... (${seg}s)`);
+                await carregarTarifario(false);
+            }
+
+            if (coletaConcluida) {
+                const infoNova = tarifaHoje?.atualizado_em ? ` • Omnibees: ${tarifaHoje.atualizado_em}` : "";
+                atualizarStatusSincronizacao("online", `Nova coleta concluída às ${obterHoraAtual()}${infoNova}`);
+                return;
+            }
+
+            if (statusVigiaAtual && statusVigiaAtual.online === false) {
+                const fallbackInfo = tarifaHoje?.atualizado_em ? ` (última: ${tarifaHoje.atualizado_em})` : "";
+                atualizarStatusSincronizacao(
+                    "erro",
+                    `Computador servidor ficou offline antes de concluir${fallbackInfo}.`
+                );
+                return;
+            }
+        }
+
+        const fallbackInfo = tarifaHoje?.atualizado_em ? ` (última: ${tarifaHoje.atualizado_em})` : "";
+        atualizarStatusSincronizacao(
+            "erro",
+            `Sem resposta do computador servidor${fallbackInfo} — mantendo última tarifa salva.`
+        );
+    } catch (erro) {
+        atualizarStatusSincronizacao("erro", "Não foi possível acionar a coleta na Omnibees.");
+        console.error(erro);
+    } finally {
+        coletaEmAndamento = false;
+        coletaConcluida = false;
+        btnColetarOmnibees.classList.remove("girando");
+        btnColetarOmnibees.innerHTML = rotuloOriginal;
+        atualizarBotaoColeta();
     }
 }
 
@@ -575,9 +807,13 @@ btnLimparHorario.addEventListener("click", () => {
     calcularHorario();
 });
 
-// Sincronização
+// Sincronização e Coleta Remota
 btnAtualizar.addEventListener("click", () => {
     carregarTarifario(true);
+});
+
+btnColetarOmnibees.addEventListener("click", () => {
+    solicitarColetaOmnibees();
 });
 
 document.addEventListener("visibilitychange", () => {
@@ -588,4 +824,6 @@ document.addEventListener("visibilitychange", () => {
 
 // Inicialização
 atualizarOpcoesFaixaHorario();
+atualizarBotaoColeta();
 carregarTarifario();
+setInterval(verificarStatusVigia, INTERVALO_STATUS_VIGIA_MS);
